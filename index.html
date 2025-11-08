@@ -1,0 +1,383 @@
+import React, { useState, useEffect, useRef } from 'react';
+
+const Game = () => {
+  const [gameState, setGameState] = useState('characterSelect'); // characterSelect, controls, playing, earthquake, end
+  const [gender, setGender] = useState(null);
+  const [playerPos, setPlayerPos] = useState({ x: 400, y: 350 });
+  const [facing, setFacing] = useState('down');
+  const [dialogueOpen, setDialogueOpen] = useState(false);
+  const [currentDialogue, setCurrentDialogue] = useState(null);
+  const [keysPressed, setKeysPressed] = useState({});
+  const [interactedNPCs, setInteractedNPCs] = useState(new Set());
+  const [foundCollectible, setFoundCollectible] = useState(false);
+  const [earthquakePhase, setEarthquakePhase] = useState(0);
+  const [shake, setShake] = useState(0);
+  const canvasRef = useRef(null);
+  const animationRef = useRef(null);
+
+  const role = gender === 'female' ? 'Maid' : 'Marquês';
+
+  const npcs = [
+    { id: 'pope', x: 400, y: 150, name: 'Pope Benedict XIV', color: '#FFD700', trigger: 'earthquake' },
+    { id: 'priest1', x: 200, y: 200, name: 'Father António', color: '#8B4513' },
+    { id: 'priest2', x: 600, y: 200, name: 'Father João', color: '#654321' },
+    { id: 'nun', x: 300, y: 300, name: 'Sister Maria', color: '#2C2C2C' },
+    { id: 'visitor1', x: 500, y: 320, name: 'Dona Isabel', color: '#4A90E2' },
+    { id: 'visitor2', x: 250, y: 400, name: 'Senhor Manuel', color: '#7B68EE' },
+    { id: 'cat', x: 700, y: 180, name: 'Black Cat', color: '#000000', isSpecial: true }
+  ];
+
+  const dialogues = {
+    pope: {
+      initial: "My child, the Lord's presence is strong in this sacred place today. Continue your duties with devotion.",
+      afterEarthquake: "The earth trembles! This is God's judgment upon us!"
+    },
+    priest1: `${gender === 'female' ? 'The candles need tending, child' : 'Marquês, your presence honors us'}. May God watch over the Convento do Carmo.`,
+    priest2: "I sense unease in the air today. Let us pray for protection.",
+    nun: `${gender === 'female' ? 'Sister, have you completed your morning prayers?' : 'Good day, Marquês. The convent is blessed by your visit.'}`,
+    visitor1: "This church is magnificent. I come here to find peace.",
+    visitor2: "The architecture of Carmo is breathtaking. A true testament to faith.",
+    cat: foundCollectible ? "*Meow* The cat purrs contentedly. You found its secret!" : "*Meow* The cat stares at you knowingly from the window..."
+  };
+
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      setKeysPressed(prev => ({ ...prev, [e.key.toLowerCase()]: true }));
+      
+      if (e.key === 'Enter' && gameState === 'playing' && !dialogueOpen) {
+        checkInteraction();
+      }
+    };
+
+    const handleKeyUp = (e) => {
+      setKeysPressed(prev => ({ ...prev, [e.key.toLowerCase()]: true, [e.key.toLowerCase()]: false }));
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('keyup', handleKeyUp);
+
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('keyup', handleKeyUp);
+    };
+  }, [gameState, dialogueOpen, playerPos, interactedNPCs, foundCollectible]);
+
+  useEffect(() => {
+    if (gameState !== 'playing' && gameState !== 'earthquake') return;
+
+    const gameLoop = () => {
+      if (!dialogueOpen && gameState === 'playing') {
+        let newX = playerPos.x;
+        let newY = playerPos.y;
+        let newFacing = facing;
+        const speed = 3;
+
+        if (keysPressed['w'] || keysPressed['arrowup']) {
+          newY -= speed;
+          newFacing = 'up';
+        }
+        if (keysPressed['s'] || keysPressed['arrowdown']) {
+          newY += speed;
+          newFacing = 'down';
+        }
+        if (keysPressed['a'] || keysPressed['arrowleft']) {
+          newX -= speed;
+          newFacing = 'left';
+        }
+        if (keysPressed['d'] || keysPressed['arrowright']) {
+          newX += speed;
+          newFacing = 'right';
+        }
+
+        // Boundaries
+        newX = Math.max(50, Math.min(750, newX));
+        newY = Math.max(100, Math.min(450, newY));
+
+        if (newX !== playerPos.x || newY !== playerPos.y) {
+          setPlayerPos({ x: newX, y: newY });
+          setFacing(newFacing);
+        }
+
+        // Check for collectible (hidden area near altar)
+        if (!foundCollectible && newX > 380 && newX < 420 && newY > 120 && newY < 140) {
+          setFoundCollectible(true);
+        }
+      }
+
+      drawGame();
+      animationRef.current = requestAnimationFrame(gameLoop);
+    };
+
+    animationRef.current = requestAnimationFrame(gameLoop);
+
+    return () => {
+      if (animationRef.current) {
+        cancelAnimationFrame(animationRef.current);
+      }
+    };
+  }, [gameState, playerPos, facing, keysPressed, dialogueOpen, earthquakePhase, shake, foundCollectible]);
+
+  useEffect(() => {
+    if (gameState === 'earthquake') {
+      let phase = 0;
+      const interval = setInterval(() => {
+        phase++;
+        setEarthquakePhase(phase);
+        setShake(Math.random() * 10 - 5);
+        
+        if (phase >= 60) {
+          clearInterval(interval);
+          setGameState('end');
+        }
+      }, 100);
+
+      return () => clearInterval(interval);
+    }
+  }, [gameState]);
+
+  const checkInteraction = () => {
+    for (const npc of npcs) {
+      const distance = Math.sqrt(
+        Math.pow(playerPos.x - npc.x, 2) + Math.pow(playerPos.y - npc.y, 2)
+      );
+
+      if (distance < 50) {
+        if (npc.trigger === 'earthquake' && !interactedNPCs.has(npc.id)) {
+          setCurrentDialogue({ npc: npc.name, text: dialogues[npc.id].initial });
+          setDialogueOpen(true);
+          setInteractedNPCs(prev => new Set([...prev, npc.id]));
+          
+          setTimeout(() => {
+            setDialogueOpen(false);
+            setGameState('earthquake');
+          }, 3000);
+        } else {
+          const dialogueText = dialogues[npc.id] || "...";
+          setCurrentDialogue({ npc: npc.name, text: typeof dialogueText === 'string' ? dialogueText : dialogueText.initial });
+          setDialogueOpen(true);
+          setInteractedNPCs(prev => new Set([...prev, npc.id]));
+          
+          setTimeout(() => {
+            setDialogueOpen(false);
+          }, 3000);
+        }
+        break;
+      }
+    }
+  };
+
+  const drawGame = () => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    
+    const ctx = canvas.getContext('2d');
+    
+    ctx.save();
+    if (gameState === 'earthquake') {
+      ctx.translate(shake, shake * 0.5);
+    }
+    
+    // Background - Church floor
+    ctx.fillStyle = '#8B7355';
+    ctx.fillRect(0, 0, 800, 500);
+    
+    // Altar area
+    ctx.fillStyle = '#6B5345';
+    ctx.fillRect(350, 100, 100, 60);
+    ctx.fillStyle = '#FFD700';
+    ctx.fillRect(380, 110, 40, 10);
+    
+    // Collectible indicator (golden chalice if found)
+    if (foundCollectible) {
+      ctx.fillStyle = '#FFD700';
+      ctx.beginPath();
+      ctx.arc(400, 130, 5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#FFA500';
+      ctx.fillRect(398, 130, 4, 8);
+    }
+    
+    // Pews
+    for (let i = 0; i < 4; i++) {
+      ctx.fillStyle = '#654321';
+      ctx.fillRect(100 + i * 160, 250, 60, 120);
+      ctx.fillRect(100 + i * 160, 380, 60, 40);
+    }
+    
+    // Window with cat
+    ctx.fillStyle = '#87CEEB';
+    ctx.fillRect(680, 160, 60, 80);
+    ctx.strokeStyle = '#4A4A4A';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(680, 160, 60, 80);
+    ctx.beginPath();
+    ctx.moveTo(710, 160);
+    ctx.lineTo(710, 240);
+    ctx.moveTo(680, 200);
+    ctx.lineTo(740, 200);
+    ctx.stroke();
+    
+    // Earthquake damage
+    if (gameState === 'earthquake') {
+      const cracks = Math.min(earthquakePhase / 5, 10);
+      ctx.strokeStyle = '#333';
+      ctx.lineWidth = 2;
+      for (let i = 0; i < cracks; i++) {
+        ctx.beginPath();
+        ctx.moveTo(Math.random() * 800, Math.random() * 500);
+        ctx.lineTo(Math.random() * 800, Math.random() * 500);
+        ctx.stroke();
+      }
+      
+      if (earthquakePhase > 30) {
+        ctx.fillStyle = 'rgba(100, 100, 100, 0.3)';
+        for (let i = 0; i < 20; i++) {
+          ctx.fillRect(Math.random() * 800, Math.random() * 500, 10, 10);
+        }
+      }
+    }
+    
+    // NPCs
+    npcs.forEach(npc => {
+      if (gameState === 'earthquake' && npc.id !== 'pope') {
+        // NPCs run away during earthquake
+        return;
+      }
+      
+      ctx.fillStyle = npc.color;
+      if (npc.id === 'cat') {
+        // Cat body
+        ctx.fillRect(npc.x - 6, npc.y, 12, 8);
+        // Cat head
+        ctx.fillRect(npc.x - 5, npc.y - 6, 10, 6);
+        // Ears
+        ctx.fillRect(npc.x - 5, npc.y - 8, 3, 3);
+        ctx.fillRect(npc.x + 2, npc.y - 8, 3, 3);
+        // Eyes
+        ctx.fillStyle = '#FFD700';
+        ctx.fillRect(npc.x - 3, npc.y - 4, 2, 2);
+        ctx.fillRect(npc.x + 1, npc.y - 4, 2, 2);
+      } else {
+        // Simple person representation
+        ctx.beginPath();
+        ctx.arc(npc.x, npc.y - 12, 8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillRect(npc.x - 8, npc.y - 4, 16, 20);
+      }
+    });
+    
+    // Player
+    const playerColor = gender === 'female' ? '#E6B8B8' : '#4A4A8B';
+    ctx.fillStyle = playerColor;
+    ctx.beginPath();
+    ctx.arc(playerPos.x, playerPos.y - 12, 8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillRect(playerPos.x - 8, playerPos.y - 4, 16, 20);
+    
+    ctx.restore();
+  };
+
+  return (
+    <div className="w-full h-screen bg-gray-900 flex items-center justify-center p-4">
+      {gameState === 'characterSelect' && (
+        <div className="bg-amber-100 p-8 rounded-lg shadow-2xl max-w-md w-full border-4 border-amber-800">
+          <h1 className="text-3xl font-bold text-center mb-6 text-amber-900" style={{fontFamily: 'serif'}}>
+            Lisbon, 1755
+          </h1>
+          <p className="text-center mb-6 text-amber-800">Choose your character:</p>
+          <div className="flex gap-4 justify-center">
+            <button
+              onClick={() => setGender('female')}
+              className="bg-pink-200 hover:bg-pink-300 px-8 py-4 rounded border-2 border-pink-800 text-pink-900 font-semibold"
+            >
+              Female<br/>(Maid)
+            </button>
+            <button
+              onClick={() => setGender('male')}
+              className="bg-blue-200 hover:bg-blue-300 px-8 py-4 rounded border-2 border-blue-800 text-blue-900 font-semibold"
+            >
+              Male<br/>(Marquês)
+            </button>
+          </div>
+          {gender && (
+            <button
+              onClick={() => setGameState('controls')}
+              className="mt-6 w-full bg-amber-600 hover:bg-amber-700 text-white py-3 rounded font-semibold"
+            >
+              Continue
+            </button>
+          )}
+        </div>
+      )}
+
+      {gameState === 'controls' && (
+        <div className="bg-amber-100 p-8 rounded-lg shadow-2xl max-w-md w-full border-4 border-amber-800">
+          <h2 className="text-2xl font-bold text-center mb-6 text-amber-900">Controls</h2>
+          <div className="space-y-3 text-amber-900">
+            <p><strong>Move:</strong> WASD or Arrow Keys</p>
+            <p><strong>Interact:</strong> Enter</p>
+            <p className="text-sm mt-4 italic">Walk close to people to interact with them.</p>
+            <p className="text-sm italic">Search carefully for hidden secrets...</p>
+          </div>
+          <button
+            onClick={() => setGameState('playing')}
+            className="mt-6 w-full bg-amber-600 hover:bg-amber-700 text-white py-3 rounded font-semibold"
+          >
+            Got it!
+          </button>
+        </div>
+      )}
+
+      {(gameState === 'playing' || gameState === 'earthquake') && (
+        <div className="relative">
+          <canvas
+            ref={canvasRef}
+            width={800}
+            height={500}
+            className="border-4 border-amber-800 shadow-2xl"
+            style={{ imageRendering: 'pixelated' }}
+          />
+          
+          <div className="absolute top-4 left-4 bg-black bg-opacity-60 text-white px-4 py-2 rounded">
+            <p className="font-semibold">Role: {role}</p>
+            <p className="text-sm">Convento do Carmo</p>
+            {foundCollectible && <p className="text-yellow-400 text-sm">⭐ Secret Found!</p>}
+          </div>
+
+          {dialogueOpen && currentDialogue && (
+            <div className="absolute bottom-4 left-1/2 transform -translate-x-1/2 bg-black bg-opacity-80 text-white px-6 py-4 rounded-lg max-w-xl">
+              <p className="font-bold text-yellow-300 mb-2">{currentDialogue.npc}</p>
+              <p>{currentDialogue.text}</p>
+            </div>
+          )}
+
+          {gameState === 'earthquake' && (
+            <div className="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 bg-red-900 bg-opacity-90 text-white px-8 py-6 rounded-lg text-center">
+              <h2 className="text-3xl font-bold mb-2">EARTHQUAKE!</h2>
+              <p className="text-xl">The ground shakes violently!</p>
+            </div>
+          )}
+        </div>
+      )}
+
+      {gameState === 'end' && (
+        <div className="bg-gray-800 p-8 rounded-lg shadow-2xl max-w-md w-full border-4 border-red-900 text-white">
+          <h2 className="text-3xl font-bold text-center mb-4 text-red-400">November 1, 1755</h2>
+          <p className="text-center mb-6">
+            The Great Lisbon Earthquake has struck. The Convento do Carmo lies in ruins.
+            Everyone has fled into the streets.
+          </p>
+          <p className="text-center text-xl font-semibold mb-4">END OF DEMO</p>
+          {foundCollectible && (
+            <p className="text-center text-yellow-400">⭐ You found the hidden golden chalice!</p>
+          )}
+          <p className="text-center text-sm mt-4 text-gray-400">
+            NPCs Spoken To: {interactedNPCs.size} / {npcs.length}
+          </p>
+        </div>
+      )}
+    </div>
+  );
+};
+
+export default Game;
